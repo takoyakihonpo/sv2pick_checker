@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>シャドバ 2Pick AI判定（シャドラボ実績版）</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --card2: #273549;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #f59e0b;
+    --win: #22c55e;
+    --blue: #38bdf8;
+    --danger: #ef4444;
+    --border: #334155;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding-bottom: 84px;
+  }
+  header {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(15, 23, 42, 0.94);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 14px;
+  }
+  .title-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  h1 { margin: 0; font-size: 16px; color: var(--accent); }
+  .badge { font-size: 11px; padding: 3px 8px; border-radius: 99px; background: var(--card2); color: var(--muted); }
+  .controls {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px;
+  }
+  select, input, button {
+    font-size: 15px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--card); color: var(--text); padding: 10px 12px; width: 100%;
+  }
+  select:focus, input:focus { outline: none; border-color: var(--accent); }
+  main { padding: 12px 14px; max-width: 640px; margin: 0 auto; }
+  .panel {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 14px; margin-bottom: 12px;
+  }
+  .side-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; display: flex; justify-content: space-between; }
+  .vs-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+  .picker-box { position: relative; }
+  .suggest-list {
+    margin-top: 6px;
+    max-height: 170px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+  }
+  .suggest-list.hidden { display: none; }
+  .suggest-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    width: 100%; text-align: left; border: none; border-bottom: 1px solid var(--border);
+    border-radius: 0; background: transparent; padding: 9px 11px; font-size: 13px; cursor: pointer;
+  }
+  .suggest-item:last-child { border-bottom: none; }
+  .suggest-item:active { background: var(--card2); }
+  .suggest-meta { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .card-info {
+    margin-top: 8px; font-size: 13px; color: var(--muted);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;
+  }
+  .score-pill {
+    font-weight: 700; font-size: 13px; padding: 3px 9px; border-radius: 99px;
+    background: var(--card2); color: var(--blue);
+  }
+  .result-box {
+    background: linear-gradient(135deg, #1e293b, #172554);
+    border: 1px solid var(--accent); border-radius: 14px; padding: 14px; margin-bottom: 12px;
+    text-align: center;
+  }
+  .result-title { font-size: 12px; color: var(--muted); }
+  .result-main { font-size: 19px; font-weight: 800; color: var(--accent); margin: 4px 0; }
+  .result-sub { font-size: 13px; color: var(--text); }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .btn-pick {
+    background: var(--win); color: #052e16; font-weight: 800; border: none; padding: 12px; cursor: pointer;
+  }
+  .btn-pick:disabled { background: var(--card2); color: var(--muted); cursor: default; }
+  .btn-sub { background: var(--card2); color: var(--text); border: 1px solid var(--border); padding: 9px; font-size: 13px; cursor: pointer; }
+  .btn-danger { background: rgba(239,68,68,0.18); color: #fca5a5; border-color: rgba(239,68,68,0.4); }
+  .progress-bar {
+    height: 8px; background: var(--card2); border-radius: 99px; overflow: hidden; margin-top: 8px;
+  }
+  .progress-fill { height: 100%; background: var(--accent); width: 0%; transition: width .2s; }
+  .list-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 14px;
+  }
+  .list-item:last-child { border-bottom: none; }
+  .rarity-B { color: #fbbf24; }
+  .rarity-S { color: #cbd5e1; }
+  .rarity-G { color: #facc15; }
+  .rarity-L { color: #f472b6; }
+  .notice { font-size: 11px; color: var(--muted); margin-top: 6px; }
+  nav.tabs {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
+    background: rgba(15, 23, 42, 0.96); border-top: 1px solid var(--border);
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    padding: 8px 6px calc(8px + env(safe-area-inset-bottom));
+  }
+  nav.tabs button {
+    background: transparent; border: none; color: var(--muted);
+    font-size: 13px; font-weight: 700; padding: 8px 4px; cursor: pointer;
+  }
+  nav.tabs button.active { color: var(--accent); }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="title-row">
+    <h1>シャドバ 2Pick AI判定</h1>
+    <span class="badge" id="deckCountBadge">0 / 30枚</span>
+  </div>
+  <div class="controls">
+    <select id="classSelect">
+      <option value="ネメシス">ネメシス</option>
+      <option value="ウィッチ">ウィッチ</option>
+      <option value="ビショップ">ビショップ</option>
+      <option value="ロイヤル">ロイヤル</option>
+      <option value="ドラゴン">ドラゴン</option>
+      <option value="エルフ">エルフ</option>
+      <option value="ナイトメア">ナイトメア</option>
+      <option value="すべて">全クラス</option>
+    </select>
+    <select id="modeSelect">
+      <option value="relative">クラス内相対評価</option>
+      <option value="raw">生の採用枚数</option>
+    </select>
+  </div>
+</header>
+
+<main>
+  <section id="tab-pick">
+    <div class="panel">
+      <div class="vs-grid">
+        <div class="picker-box">
+          <div class="side-label"><span>左のカード（候補1）</span><span id="leftRarity"></span></div>
+          <input id="leftInput" placeholder="カード名を入力 or 下の候補をタップ..." autocomplete="off">
+          <div id="leftSuggest" class="suggest-list"></div>
+          <div class="card-info" id="leftInfo">未選択</div>
+        </div>
+        <div class="picker-box">
+          <div class="side-label"><span>右のカード（候補2）</span><span id="rightRarity"></span></div>
+          <input id="rightInput" placeholder="カード名を入力 or 下の候補をタップ..." autocomplete="off">
+          <div id="rightSuggest" class="suggest-list"></div>
+          <div class="card-info" id="rightInfo">未選択</div>
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:12px;">
+        <button type="button" class="btn-sub" id="clearBtn">入力クリア</button>
+        <button type="button" class="btn-sub" id="swapBtn">左右入替</button>
+      </div>
+      <div class="notice" id="storageNotice"></div>
+    </div>
+
+    <div class="result-box" id="resultBox">
+      <div class="result-title">AI 判定結果</div>
+      <div class="result-main" id="resultMain">左右のカードを入力してください</div>
+      <div class="result-sub" id="resultSub">クラス選択中はニュートラルも候補に出ます</div>
+      <div class="btn-row">
+        <button type="button" class="btn-pick" id="pickLeftBtn" disabled>左をピック</button>
+        <button type="button" class="btn-pick" id="pickRightBtn" disabled>右をピック</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="side-label"><span>ピック進捗</span><span id="avgScoreText">平均スコア: -</span></div>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    </div>
+  </section>
+
+  <section id="tab-deck" class="hidden">
+    <div class="panel">
+      <div class="side-label"><span>現在のピック履歴</span><span id="deckSummary">0枚</span></div>
+      <div class="btn-row" style="margin-bottom:10px;">
+        <button type="button" class="btn-sub" id="copyBtn">リストをコピー</button>
+        <button type="button" class="btn-sub btn-danger" id="resetBtn">履歴リセット</button>
+      </div>
+      <div id="deckList"><div style="color:var(--muted);font-size:13px;">まだピックされたカードはありません。</div></div>
+    </div>
+  </section>
+
+  <section id="tab-db" class="hidden">
+    <div class="panel">
+      <div class="side-label"><span>収録データ検索（シャドラボ実績）</span><span id="dbCount"></span></div>
+      <input id="dbSearch" placeholder="カード名で検索..." style="margin-bottom:10px;">
+      <div id="dbList"></div>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button type="button" class="active" data-tab="pick">ピック判定</button>
+  <button type="button" class="tab-btn" data-tab="deck">デッキ履歴</button>
+  <button type="button" class="tab-btn" data-tab="db">採用枚数DB</button>
+</nav>
+
+<script>
+const CARDS = [{"name": "氷塊の人形師", "count": 44, "cls": "ネメシス", "rarity": "シルバー"}, {"name": "ストリングアサルト", "count": 33, "cls": "ネメシス", "rarity": "ブロンズ"}, {"name": "ウィンターハート・オーキス＆ツヴァイ", "count": 32, "cls": "ネメシス", "rarity": "レジェンド"}, {"name": "人滅の執事", "count": 28, "cls": "ネメシス", "rarity": "ブロンズ"}, {"name": "愛執のドールユーザー", "count": 28, "cls": "ネメシス", "rarity": "シルバー"}, {"name": "ランチャーキャット", "count": 26, "cls": "ネメシス", "rarity": "シルバー"}, {"name": "組み立て失敗", "count": 24, "cls": "ネメシス", "rarity": "ブロンズ"}, {"name": "ツインドローンガール", "count": 24, "cls": "ネメシス", "rarity": "ブロンズ"}, {"name": "心酔の研究者", "count": 23, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "プレジャーコネクター・ラズリ", "count": 21, "cls": "ネメシス", "rarity": "ゴールド"}, {"name": "休息の機構士", "count": 20, "cls": "ネメシス", "rarity": "ブロンズ"}, {"name": "滅びの怪腕", "count": 20, "cls": "ネメシス", "rarity": "シルバー"}, {"name": "ナイフストリンガー", "count": 20, "cls": "ネメシス", "rarity": "シルバー"}, {"name": "最凶の収容", "count": 19, "cls": "ネメシス", "rarity": "ゴールド"}, {"name": "デヴォーション・ジャスパー", "count": 19, "cls": "ネメシス", "rarity": "シルバー"}, {"name": "次元の選定", "count": 19, "cls": "ネメシス", "rarity": "ブロンズ"}, {"name": "ポータルコネクター・ラズリ", "count": 18, "cls": "ネメシス", "rarity": "シルバー"}, {"name": "脅威の発掘", "count": 18, "cls": "ネメシス", "rarity": "ブロンズ"}, {"name": "ドールズシアター", "count": 17, "cls": "ネメシス", "rarity": "シルバー"}, {"name": "アーティフィシャルギフト・レイラ", "count": 16, "cls": "ネメシス", "rarity": "シルバー"}, {"name": "フェスティバルパピー", "count": 15, "cls": "ネメシス", "rarity": "ブロンズ"}, {"name": "没入の実験体", "count": 15, "cls": "ウィッチ", "rarity": "ブロンズ"}, {"name": "荒廃の繁殖", "count": 15, "cls": "ビショップ", "rarity": "シルバー"}, {"name": "異界からの来訪者", "count": 14, "cls": "ネメシス", "rarity": "ブロンズ"}, {"name": "地害の矯正者", "count": 14, "cls": "ビショップ", "rarity": "ゴールド"}, {"name": "人形の増産", "count": 13, "cls": "ネメシス", "rarity": "シルバー"}, {"name": "人らしい愛", "count": 13, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "輝光のトナカイ", "count": 13, "cls": "ビショップ", "rarity": "ブロンズ"}, {"name": "エルゴンプリーステス・テレサ", "count": 13, "cls": "ビショップ", "rarity": "ブロンズ"}, {"name": "天陽の使徒・エーディット", "count": 13, "cls": "ビショップ", "rarity": "シルバー"}, {"name": "雪上の快走者", "count": 13, "cls": "ビショップ", "rarity": "ブロンズ"}, {"name": "ストームブラスト", "count": 12, "cls": "ウィッチ", "rarity": "ブロンズ"}, {"name": "イノセントショッピング", "count": 12, "cls": "ネメシス", "rarity": "ゴールド"}, {"name": "穢れなき日々", "count": 12, "cls": "ネメシス", "rarity": "シルバー"}, {"name": "恍惚の才媛", "count": 12, "cls": "ウィッチ", "rarity": "ゴールド"}, {"name": "ありふれた幸福・クラトス", "count": 12, "cls": "ネメシス", "rarity": "ブロンズ"}, {"name": "箱庭の断罪者・シルヴィア", "count": 12, "cls": "ネメシス", "rarity": "ゴールド"}, {"name": "過剰反応", "count": 11, "cls": "ウィッチ", "rarity": "ブロンズ"}, {"name": "聖泉の恵み", "count": 11, "cls": "ビショップ", "rarity": "ブロンズ"}, {"name": "マナリアクラーク・ポピー", "count": 11, "cls": "ウィッチ", "rarity": "ブロンズ"}, {"name": "地害の加工人", "count": 11, "cls": "ビショップ", "rarity": "ブロンズ"}, {"name": "咆哮の聖堂", "count": 11, "cls": "ビショップ", "rarity": "ブロンズ"}, {"name": "エクセシブガーディアン・リオナ", "count": 11, "cls": "ネメシス", "rarity": "ブロンズ"}, {"name": "地害の調教師", "count": 11, "cls": "ビショップ", "rarity": "シルバー"}, {"name": "クリエイショントレーダー", "count": 11, "cls": "ビショップ", "rarity": "シルバー"}, {"name": "万術の咎人・セフィー", "count": 11, "cls": "ウィッチ", "rarity": "レジェンド"}, {"name": "弾哭の変貌・アイズエデン", "count": 11, "cls": "ネメシス", "rarity": "レジェンド"}, {"name": "静寂を齎す者・ヴィズヤ", "count": 11, "cls": "ネメシス", "rarity": "レジェンド"}, {"name": "デバイスマニピュレーター・ジルク", "count": 10, "cls": "ネメシス", "rarity": "ブロンズ"}, {"name": "図書室の魔女・リリウム", "count": 10, "cls": "ビショップ", "rarity": "ブロンズ"}, {"name": "ミラクルアルミラージ", "count": 10, "cls": "ビショップ", "rarity": "シルバー"}, {"name": "工房の引っ越し", "count": 10, "cls": "ウィッチ", "rarity": "ブロンズ"}, {"name": "決断の交差・アシュレイ＆リディア", "count": 10, "cls": "ネメシス", "rarity": "レジェンド"}, {"name": "ペリュトン", "count": 10, "cls": "ビショップ", "rarity": "ブロンズ"}, {"name": "人滅の紳士", "count": 10, "cls": "ネメシス", "rarity": "ゴールド"}, {"name": "プロシードハート・オーキス", "count": 10, "cls": "ネメシス", "rarity": "レジェンド"}, {"name": "条規の構成員", "count": 9, "cls": "ビショップ", "rarity": "ブロンズ"}, {"name": "雪像の魔女", "count": 9, "cls": "ウィッチ", "rarity": "ブロンズ"}, {"name": "烏ノ涅", "count": 9, "cls": "ウィッチ", "rarity": "ゴールド"}, {"name": "最古の獄卒", "count": 9, "cls": "ニュートラル", "rarity": "ブロンズ"}, {"name": "レシプロケイト・ミリアム", "count": 9, "cls": "ネメシス", "rarity": "ゴールド"}, {"name": "アイシクルリザード", "count": 8, "cls": "ドラゴン", "rarity": "ブロンズ"}, {"name": "人滅の資産家", "count": 8, "cls": "ネメシス", "rarity": "シルバー"}, {"name": "キースピリット", "count": 8, "cls": "ウィッチ", "rarity": "ブロンズ"}, {"name": "人滅の三悪・ランペイジ", "count": 8, "cls": "ネメシス", "rarity": "レジェンド"}, {"name": "シンフォニアハート・ツヴァイ", "count": 8, "cls": "ネメシス", "rarity": "レジェンド"}, {"name": "睦まやかな団欒", "count": 7, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "脅威の残滓", "count": 7, "cls": "ビショップ", "rarity": "シルバー"}, {"name": "マナリアスクリプター・ティコ", "count": 7, "cls": "ウィッチ", "rarity": "ゴールド"}, {"name": "砕心の小使", "count": 7, "cls": "ウィッチ", "rarity": "ブロンズ"}, {"name": "マリンウォーク", "count": 7, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "イモータルハンター・グラント", "count": 7, "cls": "ビショップ", "rarity": "ブロンズ"}, {"name": "神紋の咎人・エルラーデ", "count": 7, "cls": "ビショップ", "rarity": "レジェンド"}, {"name": "神紋ユラティオ", "count": 7, "cls": "ビショップ", "rarity": "ゴールド"}, {"name": "グロリアスウィッチ", "count": 7, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "ベンチャーグリモワール", "count": 7, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "愛の天使・エクシアス", "count": 6, "cls": "ニュートラル", "rarity": "ブロンズ"}, {"name": "アナタの先輩・エース", "count": 6, "cls": "ネメシス", "rarity": "レジェンド"}, {"name": "切り拓く未来", "count": 6, "cls": "ネメシス", "rarity": "ゴールド"}, {"name": "聖冬の祈り・エイラ", "count": 6, "cls": "ビショップ", "rarity": "レジェンド"}, {"name": "チャリティーセラフ・ロッソ", "count": 6, "cls": "ニュートラル", "rarity": "シルバー"}, {"name": "闘志の修行僧", "count": 6, "cls": "ビショップ", "rarity": "ブロンズ"}, {"name": "アンリーシュ", "count": 6, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "ルーン・リチュオル", "count": 6, "cls": "ウィッチ", "rarity": "ブロンズ"}, {"name": "忘失の無垢・アイカ", "count": 5, "cls": "ニュートラル", "rarity": "ゴールド"}, {"name": "海域の斥候", "count": 5, "cls": "ロイヤル", "rarity": "ブロンズ"}, {"name": "緑の幸・ムニャール＆マンマル2号＆ジーナ", "count": 5, "cls": "ウィッチ", "rarity": "ブロンズ"}, {"name": "凍空のマジックオウル", "count": 5, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "配達のミニゴブリンメイジ", "count": 5, "cls": "ニュートラル", "rarity": "ブロンズ"}, {"name": "セイントエクソシスト・コレット", "count": 5, "cls": "ビショップ", "rarity": "ゴールド"}, {"name": "紀律の諜報員", "count": 5, "cls": "ビショップ", "rarity": "シルバー"}, {"name": "悠久の騎士・サーシャ", "count": 5, "cls": "ロイヤル", "rarity": "ブロンズ"}, {"name": "リライブリライフ", "count": 5, "cls": "ロイヤル", "rarity": "シルバー"}, {"name": "有翼の奏者", "count": 5, "cls": "ビショップ", "rarity": "シルバー"}, {"name": "希望の光彩・リテュエル", "count": 5, "cls": "ビショップ", "rarity": "レジェンド"}, {"name": "恩愛の大地・テトラ＆ラティカ", "count": 5, "cls": "ウィッチ", "rarity": "レジェンド"}, {"name": "地害の三悪・ラピッドハット", "count": 5, "cls": "ビショップ", "rarity": "レジェンド"}, {"name": "亜教の偶像", "count": 5, "cls": "ビショップ", "rarity": "レジェンド"}, {"name": "武力と治安・ナハト・ナハト＆ヴィンセント", "count": 5, "cls": "ロイヤル", "rarity": "ブロンズ"}, {"name": "飛躍の姉妹・ベルディリア＆カステル", "count": 5, "cls": "ビショップ", "rarity": "レジェンド"}, {"name": "誓言の幹部", "count": 5, "cls": "ビショップ", "rarity": "ゴールド"}, {"name": "スターリープリンセス・メルヴィ", "count": 4, "cls": "ウィッチ", "rarity": "ゴールド"}, {"name": "輪廻転衝", "count": 4, "cls": "ニュートラル", "rarity": "ブロンズ"}, {"name": "スピリットチャーマー", "count": 4, "cls": "ウィッチ", "rarity": "ブロンズ"}, {"name": "綿雪の導き", "count": 4, "cls": "ウィッチ", "rarity": "ゴールド"}, {"name": "天下る天罰", "count": 4, "cls": "ビショップ", "rarity": "シルバー"}, {"name": "朋友の学級", "count": 4, "cls": "ビショップ", "rarity": "ゴールド"}, {"name": "渦潮の砲手", "count": 4, "cls": "ロイヤル", "rarity": "シルバー"}, {"name": "鋼鉄の微睡み", "count": 4, "cls": "ウィッチ", "rarity": "ゴールド"}, {"name": "淑女の製菓", "count": 4, "cls": "ビショップ", "rarity": "ゴールド"}, {"name": "地を這う雷撃", "count": 4, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "神殺現場", "count": 4, "cls": "ニュートラル", "rarity": "シルバー"}, {"name": "アビスリサーチャー・ヴィーチェ", "count": 4, "cls": "ビショップ", "rarity": "シルバー"}, {"name": "武皇の変貌・ベルテゾール", "count": 4, "cls": "ロイヤル", "rarity": "レジェンド"}, {"name": "マナリアの学徒・ウィリアム", "count": 4, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "五行の果て・クオン", "count": 4, "cls": "ウィッチ", "rarity": "レジェンド"}, {"name": "明越花・アラ", "count": 4, "cls": "ウィッチ", "rarity": "レジェンド"}, {"name": "理想郷・ニーゲルヘリア", "count": 3, "cls": "ニュートラル", "rarity": "ゴールド"}, {"name": "グルーミーガール・モエル", "count": 3, "cls": "エルフ", "rarity": "ブロンズ"}, {"name": "武具の鑑定", "count": 3, "cls": "ロイヤル", "rarity": "ブロンズ"}, {"name": "謎解く旋律", "count": 3, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "ソウルランナウェイ", "count": 3, "cls": "ナイトメア", "rarity": "ブロンズ"}, {"name": "刻みし約束", "count": 3, "cls": "ビショップ", "rarity": "シルバー"}, {"name": "克己の聖鳥・ハンサ", "count": 3, "cls": "ニュートラル", "rarity": "ブロンズ"}, {"name": "寡黙なアサシン・シャイリィ", "count": 3, "cls": "ロイヤル", "rarity": "ブロンズ"}, {"name": "無垢なる新聞売り", "count": 3, "cls": "ロイヤル", "rarity": "ブロンズ"}, {"name": "二等分の日常", "count": 3, "cls": "ロイヤル", "rarity": "ゴールド"}, {"name": "わだつみの精", "count": 3, "cls": "ドラゴン", "rarity": "ブロンズ"}, {"name": "信心の天使・デュナメス", "count": 3, "cls": "ニュートラル", "rarity": "シルバー"}, {"name": "自然の再誕", "count": 3, "cls": "エルフ", "rarity": "ブロンズ"}, {"name": "沖田総司", "count": 3, "cls": "ロイヤル", "rarity": "ゴールド"}, {"name": "銀世界の烈火・ティナ", "count": 3, "cls": "ロイヤル", "rarity": "ゴールド"}, {"name": "燃え落ちる縁", "count": 3, "cls": "ロイヤル", "rarity": "シルバー"}, {"name": "偵察のドラゴニュート", "count": 3, "cls": "ドラゴン", "rarity": "シルバー"}, {"name": "不毛の証言", "count": 3, "cls": "ビショップ", "rarity": "ゴールド"}, {"name": "団結の騎兵", "count": 3, "cls": "ロイヤル", "rarity": "ブロンズ"}, {"name": "無我の看守", "count": 3, "cls": "ニュートラル", "rarity": "ゴールド"}, {"name": "ジュエルレディー", "count": 3, "cls": "ロイヤル", "rarity": "ブロンズ"}, {"name": "安穏の好事家", "count": 3, "cls": "ロイヤル", "rarity": "ゴールド"}, {"name": "聖槌の僧侶", "count": 3, "cls": "ビショップ", "rarity": "シルバー"}, {"name": "密やかな侵入", "count": 3, "cls": "ロイヤル", "rarity": "シルバー"}, {"name": "災いの言霊・ジンジャー", "count": 3, "cls": "ウィッチ", "rarity": "レジェンド"}, {"name": "ミラージュストライク", "count": 3, "cls": "ウィッチ", "rarity": "ブロンズ"}, {"name": "金銀絢爛・リュミオール＆アルジャンテ", "count": 3, "cls": "ドラゴン", "rarity": "レジェンド"}, {"name": "ドラゴニュートバトラー", "count": 3, "cls": "ドラゴン", "rarity": "シルバー"}, {"name": "竜の啓示", "count": 3, "cls": "ドラゴン", "rarity": "シルバー"}, {"name": "天喰の暴行者", "count": 2, "cls": "ドラゴン", "rarity": "ブロンズ"}, {"name": "幼竜の癇癪", "count": 2, "cls": "ドラゴン", "rarity": "ブロンズ"}, {"name": "キュートな悪魔・リリム", "count": 2, "cls": "ナイトメア", "rarity": "ブロンズ"}, {"name": "ドレスアップエルフ", "count": 2, "cls": "エルフ", "rarity": "ブロンズ"}, {"name": "ドネーションシーフ", "count": 2, "cls": "ロイヤル", "rarity": "ブロンズ"}, {"name": "浮遊の斥候", "count": 2, "cls": "ロイヤル", "rarity": "シルバー"}, {"name": "ファランクス", "count": 2, "cls": "ロイヤル", "rarity": "ブロンズ"}, {"name": "表裏の現場検証", "count": 2, "cls": "ロイヤル", "rarity": "シルバー"}, {"name": "笑顔の調理・キミカ", "count": 2, "cls": "ドラゴン", "rarity": "シルバー"}, {"name": "蒐集の発露", "count": 2, "cls": "ドラゴン", "rarity": "シルバー"}, {"name": "幽冥の中尉", "count": 2, "cls": "ナイトメア", "rarity": "ブロンズ"}, {"name": "ディザイアスパイダー", "count": 2, "cls": "ナイトメア", "rarity": "シルバー"}, {"name": "祝宴の踊り手・ユニコ", "count": 2, "cls": "ビショップ", "rarity": "ゴールド"}, {"name": "救世の勇姿", "count": 2, "cls": "ニュートラル", "rarity": "シルバー"}, {"name": "スパリゾートモンキー", "count": 2, "cls": "エルフ", "rarity": "シルバー"}, {"name": "巡る教え", "count": 2, "cls": "エルフ", "rarity": "シルバー"}, {"name": "ジェイルブレイク・カッツェ", "count": 2, "cls": "ロイヤル", "rarity": "シルバー"}, {"name": "チーキーデザイナー", "count": 2, "cls": "ロイヤル", "rarity": "シルバー"}, {"name": "水竜神の慈雨", "count": 2, "cls": "ドラゴン", "rarity": "ブロンズ"}, {"name": "眠れる逆鱗", "count": 2, "cls": "ドラゴン", "rarity": "ブロンズ"}, {"name": "白雪の翼・アイテール", "count": 2, "cls": "ビショップ", "rarity": "レジェンド"}, {"name": "ディメンションストレンジャー", "count": 2, "cls": "ネメシス", "rarity": "レジェンド"}, {"name": "早鐘の歓喜・アルフィード", "count": 2, "cls": "ニュートラル", "rarity": "シルバー"}, {"name": "情念の毒茨・リコリス", "count": 2, "cls": "エルフ", "rarity": "シルバー"}, {"name": "反照の赤紅・ドラーク＆アルザード", "count": 2, "cls": "ドラゴン", "rarity": "レジェンド"}, {"name": "天喰の強奪犯", "count": 2, "cls": "ドラゴン", "rarity": "ゴールド"}, {"name": "タイムレスジャーニー・レイナ", "count": 2, "cls": "ニュートラル", "rarity": "ブロンズ"}, {"name": "希求の天使・キュリオス", "count": 2, "cls": "ニュートラル", "rarity": "ゴールド"}, {"name": "獰猛なる指揮官", "count": 2, "cls": "ロイヤル", "rarity": "シルバー"}, {"name": "ブリザードセイバー・ルシウス", "count": 2, "cls": "ロイヤル", "rarity": "シルバー"}, {"name": "壊滅の祭典・バーゼント", "count": 2, "cls": "ウィッチ", "rarity": "レジェンド"}, {"name": "天頂の戦火・ジェアーダ", "count": 2, "cls": "ドラゴン", "rarity": "ゴールド"}, {"name": "群狼の奉仕者", "count": 2, "cls": "エルフ", "rarity": "ブロンズ"}, {"name": "鬼録の看護師", "count": 2, "cls": "ナイトメア", "rarity": "ゴールド"}, {"name": "混迷の監獄・アズヴォルト", "count": 2, "cls": "ニュートラル", "rarity": "ゴールド"}, {"name": "焦がれし炎将・マーズ", "count": 2, "cls": "ロイヤル", "rarity": "レジェンド"}, {"name": "ガロダートVSゼット", "count": 2, "cls": "ナイトメア", "rarity": "レジェンド"}, {"name": "理想郷の神・レゼアル", "count": 2, "cls": "ニュートラル", "rarity": "レジェンド"}, {"name": "表裏探偵・ノー・ライフ", "count": 2, "cls": "ロイヤル", "rarity": "レジェンド"}, {"name": "フロストドラゴン", "count": 2, "cls": "ドラゴン", "rarity": "ブロンズ"}, {"name": "天喰の三悪・ライトオフ", "count": 2, "cls": "ドラゴン", "rarity": "レジェンド"}, {"name": "虹色の弓使い・クピタン", "count": 2, "cls": "エルフ", "rarity": "ゴールド"}, {"name": "キューピッドストライク", "count": 1, "cls": "ニュートラル", "rarity": "シルバー"}, {"name": "レインディアマドモアゼル", "count": 1, "cls": "エルフ", "rarity": "シルバー"}, {"name": "聖樹の彩り", "count": 1, "cls": "エルフ", "rarity": "ゴールド"}, {"name": "寸裂の盗人", "count": 1, "cls": "ドラゴン", "rarity": "ブロンズ"}, {"name": "ノクターンの尋問", "count": 1, "cls": "ナイトメア", "rarity": "ゴールド"}, {"name": "怠惰なつまみ食い", "count": 1, "cls": "ニュートラル", "rarity": "ゴールド"}, {"name": "エターナルクリスタリア・ティア", "count": 1, "cls": "エルフ", "rarity": "レジェンド"}, {"name": "根差の刺客", "count": 1, "cls": "エルフ", "rarity": "シルバー"}, {"name": "緑傘会の二枚看板", "count": 1, "cls": "エルフ", "rarity": "シルバー"}, {"name": "告別の納棺師", "count": 1, "cls": "ナイトメア", "rarity": "ブロンズ"}, {"name": "ドゥームズチェンジ・グレモリー", "count": 1, "cls": "ナイトメア", "rarity": "レジェンド"}, {"name": "聖夜の獄炎・ケルベロス", "count": 1, "cls": "ナイトメア", "rarity": "レジェンド"}, {"name": "メチャカワサンタ・フィーナ", "count": 1, "cls": "ニュートラル", "rarity": "ゴールド"}, {"name": "ヘレティックハーミット・シトラス", "count": 1, "cls": "エルフ", "rarity": "ブロンズ"}, {"name": "千金の大参謀・アルメリゼ", "count": 1, "cls": "ロイヤル", "rarity": "レジェンド"}, {"name": "冬空の乗り手・エイファ", "count": 1, "cls": "ドラゴン", "rarity": "ゴールド"}, {"name": "俯瞰の眼差し", "count": 1, "cls": "ドラゴン", "rarity": "ゴールド"}, {"name": "見習いサンタ・アルミナ", "count": 1, "cls": "ナイトメア", "rarity": "シルバー"}, {"name": "旅立ちの退出", "count": 1, "cls": "ナイトメア", "rarity": "シルバー"}, {"name": "イルミネーションスミス・レーネ", "count": 1, "cls": "エルフ", "rarity": "レジェンド"}, {"name": "迷歌探偵・ノインハウエル", "count": 1, "cls": "ウィッチ", "rarity": "レジェンド"}, {"name": "人狼族の長・ギド", "count": 1, "cls": "ドラゴン", "rarity": "ブロンズ"}, {"name": "銀氷の祝祭・フィルレイン", "count": 1, "cls": "ドラゴン", "rarity": "レジェンド"}, {"name": "透き通る信念・アンサージュ", "count": 1, "cls": "ナイトメア", "rarity": "ブロンズ"}, {"name": "リベンジゴート", "count": 1, "cls": "ナイトメア", "rarity": "ブロンズ"}, {"name": "ワンダーフェスタ・アリス", "count": 1, "cls": "ニュートラル", "rarity": "レジェンド"}, {"name": "キレイの女王・ピアシィ", "count": 1, "cls": "エルフ", "rarity": "レジェンド"}, {"name": "波濤の副船長", "count": 1, "cls": "ロイヤル", "rarity": "ゴールド"}, {"name": "霜天の迅雷・アルベール", "count": 1, "cls": "ロイヤル", "rarity": "レジェンド"}, {"name": "ハッピーフラワー・サミー＆マリー", "count": 1, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "キラキラサウンド・リーフ＆ロロ", "count": 1, "cls": "ドラゴン", "rarity": "シルバー"}, {"name": "ダークナイト・マーシャ", "count": 1, "cls": "ナイトメア", "rarity": "シルバー"}, {"name": "優しき読心者・ミツェル", "count": 1, "cls": "エルフ", "rarity": "ゴールド"}, {"name": "獣言探偵・ノーシェ", "count": 1, "cls": "エルフ", "rarity": "レジェンド"}, {"name": "竜飾の作り手", "count": 1, "cls": "ドラゴン", "rarity": "シルバー"}, {"name": "淵底の大佐", "count": 1, "cls": "ナイトメア", "rarity": "シルバー"}, {"name": "激烈の副総長", "count": 1, "cls": "ナイトメア", "rarity": "ゴールド"}, {"name": "氷洞の怪物", "count": 1, "cls": "ナイトメア", "rarity": "ブロンズ"}, {"name": "翼天の変貌・オルメリオ", "count": 1, "cls": "ビショップ", "rarity": "レジェンド"}, {"name": "ブレードエンジェル", "count": 1, "cls": "ニュートラル", "rarity": "シルバー"}, {"name": "変心の衛士", "count": 1, "cls": "ロイヤル", "rarity": "シルバー"}, {"name": "突撃の号令", "count": 1, "cls": "ロイヤル", "rarity": "ブロンズ"}, {"name": "トゥインクルデビル", "count": 1, "cls": "ナイトメア", "rarity": "シルバー"}, {"name": "レスティブケンタウロス", "count": 1, "cls": "ナイトメア", "rarity": "シルバー"}, {"name": "雪玉の悪童", "count": 1, "cls": "ナイトメア", "rarity": "ブロンズ"}, {"name": "出発の憧憬・イツルギ＆タケツミ", "count": 1, "cls": "ナイトメア", "rarity": "レジェンド"}, {"name": "気高き黒翼・オリヴィエ", "count": 1, "cls": "ニュートラル", "rarity": "レジェンド"}, {"name": "破式の変貌・フィーリン", "count": 1, "cls": "ウィッチ", "rarity": "レジェンド"}, {"name": "大着地", "count": 1, "cls": "ドラゴン", "rarity": "シルバー"}, {"name": "極夜の軌跡・ドロシー", "count": 1, "cls": "ウィッチ", "rarity": "レジェンド"}, {"name": "律する《正義》・イランツァ", "count": 1, "cls": "ドラゴン", "rarity": "レジェンド"}, {"name": "オルカの呼び声", "count": 1, "cls": "ドラゴン", "rarity": "ブロンズ"}, {"name": "栄弦の天宮・リュウフウ", "count": 1, "cls": "ドラゴン", "rarity": "ゴールド"}, {"name": "純朴の鋼体・ムゲン", "count": 1, "cls": "ドラゴン", "rarity": "シルバー"}, {"name": "護衛任務", "count": 0, "cls": "ニュートラル", "rarity": "ブロンズ"}, {"name": "発芽の組員", "count": 0, "cls": "エルフ", "rarity": "ブロンズ"}, {"name": "好奇のネズミ", "count": 0, "cls": "エルフ", "rarity": "シルバー"}, {"name": "トワイライトギフト・リーシャ＆ナノ", "count": 0, "cls": "ロイヤル", "rarity": "レジェンド"}, {"name": "ノー・ライフの問答", "count": 0, "cls": "ロイヤル", "rarity": "ゴールド"}, {"name": "モニカの試食", "count": 0, "cls": "ロイヤル", "rarity": "ゴールド"}, {"name": "狐火陽炎", "count": 0, "cls": "ドラゴン", "rarity": "ゴールド"}, {"name": "遺言の聴取", "count": 0, "cls": "ナイトメア", "rarity": "シルバー"}, {"name": "ソードポゼッション", "count": 0, "cls": "ナイトメア", "rarity": "ブロンズ"}, {"name": "青錆の下っ端", "count": 0, "cls": "ネメシス", "rarity": "ブロンズ"}, {"name": "束刃の咎人・カットスロート", "count": 0, "cls": "ネメシス", "rarity": "レジェンド"}, {"name": "屈辱なる放逐", "count": 0, "cls": "ネメシス", "rarity": "シルバー"}, {"name": "相承の意思", "count": 0, "cls": "ニュートラル", "rarity": "ゴールド"}, {"name": "太古の妖精・ルフレ", "count": 0, "cls": "エルフ", "rarity": "シルバー"}, {"name": "枝葉の舎弟頭", "count": 0, "cls": "エルフ", "rarity": "ゴールド"}, {"name": "エレガントシッター", "count": 0, "cls": "エルフ", "rarity": "ブロンズ"}, {"name": "鳥獣の述懐", "count": 0, "cls": "エルフ", "rarity": "シルバー"}, {"name": "トリックウィッチ", "count": 0, "cls": "ウィッチ", "rarity": "ブロンズ"}, {"name": "ノインハウエルの尋問", "count": 0, "cls": "ウィッチ", "rarity": "ゴールド"}, {"name": "絶倒の襲撃者", "count": 0, "cls": "ドラゴン", "rarity": "シルバー"}, {"name": "冬空の読み手・ゼル", "count": 0, "cls": "ドラゴン", "rarity": "シルバー"}, {"name": "ウンギア", "count": 0, "cls": "ドラゴン", "rarity": "ゴールド"}, {"name": "バニーな悪魔・リミル", "count": 0, "cls": "ナイトメア", "rarity": "ブロンズ"}, {"name": "強襲の特攻隊長", "count": 0, "cls": "ナイトメア", "rarity": "ブロンズ"}, {"name": "変わりし流れ", "count": 0, "cls": "ナイトメア", "rarity": "ゴールド"}, {"name": "鉄鎖の繋がり", "count": 0, "cls": "ナイトメア", "rarity": "シルバー"}, {"name": "死神払い", "count": 0, "cls": "ナイトメア", "rarity": "ゴールド"}, {"name": "番犬の雪遊び", "count": 0, "cls": "ナイトメア", "rarity": "ゴールド"}, {"name": "慈憐の祝福・ガブリエル", "count": 0, "cls": "ニュートラル", "rarity": "レジェンド"}, {"name": "煙管の咎人・マガチヨ", "count": 0, "cls": "エルフ", "rarity": "レジェンド"}, {"name": "花園のエルフ", "count": 0, "cls": "エルフ", "rarity": "シルバー"}, {"name": "真冬のリーフマン", "count": 0, "cls": "エルフ", "rarity": "シルバー"}, {"name": "アイスハレーション・リリィ", "count": 0, "cls": "エルフ", "rarity": "ゴールド"}, {"name": "ノーシェの尋問", "count": 0, "cls": "エルフ", "rarity": "ゴールド"}, {"name": "森林の罠", "count": 0, "cls": "エルフ", "rarity": "ブロンズ"}, {"name": "高潔なる哲学者", "count": 0, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "顎門の別れ", "count": 0, "cls": "ドラゴン", "rarity": "シルバー"}, {"name": "絆の贈り物", "count": 0, "cls": "ドラゴン", "rarity": "ゴールド"}, {"name": "怪物の復活", "count": 0, "cls": "ナイトメア", "rarity": "シルバー"}, {"name": "孤高なる鍛錬", "count": 0, "cls": "ビショップ", "rarity": "ブロンズ"}, {"name": "ハクガ燐斂", "count": 0, "cls": "ネメシス", "rarity": "ゴールド"}, {"name": "伝心の相棒犬", "count": 0, "cls": "エルフ", "rarity": "ゴールド"}, {"name": "穏やかなる孤独", "count": 0, "cls": "エルフ", "rarity": "シルバー"}, {"name": "緋岸橙酔", "count": 0, "cls": "エルフ", "rarity": "ゴールド"}, {"name": "アージュドール", "count": 0, "cls": "ロイヤル", "rarity": "ゴールド"}, {"name": "ボアードカウンセラー", "count": 0, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "海底のマーメイド", "count": 0, "cls": "ドラゴン", "rarity": "ブロンズ"}, {"name": "誠実なる呪い屋・スージー", "count": 0, "cls": "ナイトメア", "rarity": "ゴールド"}, {"name": "ウィッシュツインズ・ニルム＆ヘイヴ", "count": 0, "cls": "ナイトメア", "rarity": "ゴールド"}, {"name": "ホラーサプライズ", "count": 0, "cls": "ナイトメア", "rarity": "ブロンズ"}, {"name": "錬磨の用心棒", "count": 0, "cls": "ネメシス", "rarity": "シルバー"}, {"name": "水鏡の信頼", "count": 0, "cls": "エルフ", "rarity": "ゴールド"}, {"name": "天命の弾丸・バニー＆バロン", "count": 0, "cls": "ロイヤル", "rarity": "レジェンド"}, {"name": "贈呈の武闘家", "count": 0, "cls": "ロイヤル", "rarity": "ブロンズ"}, {"name": "歌劇の助手", "count": 0, "cls": "ウィッチ", "rarity": "ゴールド"}, {"name": "ケイブドラゴン", "count": 0, "cls": "ドラゴン", "rarity": "ブロンズ"}, {"name": "塵土の無頼漢", "count": 0, "cls": "ドラゴン", "rarity": "ゴールド"}, {"name": "陽と月の薔薇・セレス", "count": 0, "cls": "ナイトメア", "rarity": "レジェンド"}, {"name": "永住の墓守", "count": 0, "cls": "ナイトメア", "rarity": "シルバー"}, {"name": "月夜の吸血姫・ヴァンピィ", "count": 0, "cls": "ナイトメア", "rarity": "レジェンド"}, {"name": "鋳鉄の腹心", "count": 0, "cls": "ネメシス", "rarity": "ゴールド"}, {"name": "テンペストルーラー", "count": 0, "cls": "ウィッチ", "rarity": "シルバー"}, {"name": "ドラゴニックフィアー・ギルヴァ", "count": 0, "cls": "ドラゴン", "rarity": "レジェンド"}, {"name": "末世死化粧", "count": 0, "cls": "ドラゴン", "rarity": "シルバー"}, {"name": "マザーな悪魔・フィオレ", "count": 0, "cls": "ナイトメア", "rarity": "シルバー"}, {"name": "残思探偵・ノクターン", "count": 0, "cls": "ナイトメア", "rarity": "レジェンド"}, {"name": "昔日の天秤・マーロン", "count": 0, "cls": "エルフ", "rarity": "ブロンズ"}, {"name": "離合の有終・セタス＆メイシア", "count": 0, "cls": "エルフ", "rarity": "レジェンド"}, {"name": "コングフレンド", "count": 0, "cls": "エルフ", "rarity": "ブロンズ"}, {"name": "鱗粉の散布", "count": 0, "cls": "エルフ", "rarity": "ブロンズ"}, {"name": "逆行の咎人・バルバロス", "count": 0, "cls": "ロイヤル", "rarity": "レジェンド"}, {"name": "砂塵の宝物番", "count": 0, "cls": "ドラゴン", "rarity": "ブロンズ"}, {"name": "穿孔の咎人・アンテマリア", "count": 0, "cls": "ドラゴン", "rarity": "レジェンド"}, {"name": "禁牙の変貌・ノマグダラ", "count": 0, "cls": "ドラゴン", "rarity": "レジェンド"}, {"name": "天喰の運び屋", "count": 0, "cls": "ドラゴン", "rarity": "シルバー"}, {"name": "伝説の鳳凰・ほーちゃん", "count": 0, "cls": "ドラゴン", "rarity": "レジェンド"}, {"name": "イステンデッドVSマルチルゲート", "count": 0, "cls": "ナイトメア", "rarity": "レジェンド"}, {"name": "生命蒔く異形", "count": 0, "cls": "エルフ", "rarity": "レジェンド"}, {"name": "劫焔のキマイラ", "count": 0, "cls": "ウィッチ", "rarity": "レジェンド"}, {"name": "アルビオンバハムート", "count": 0, "cls": "ニュートラル", "rarity": "レジェンド"}, {"name": "途絶した輪廻・ゼラエル", "count": 0, "cls": "ニュートラル", "rarity": "レジェンド"}, {"name": "香風の変貌・ヒエン", "count": 0, "cls": "エルフ", "rarity": "レジェンド"}, {"name": "フラッシートレント", "count": 0, "cls": "エルフ", "rarity": "ブロンズ"}, {"name": "織田信長", "count": 0, "cls": "ロイヤル", "rarity": "シルバー"}];
+
+const CARD_MAP = new Map(CARDS.map(c => [c.name, c]));
+const CLASS_MAX = {};
+CARDS.forEach(c => {
+  if (!CLASS_MAX[c.cls] || c.count > CLASS_MAX[c.cls]) CLASS_MAX[c.cls] = c.count;
+});
+
+let storageAvailable = true;
+function loadStorage(key, fallback) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw === null ? fallback : JSON.parse(raw);
+  } catch (e) {
+    storageAvailable = false;
+    return fallback;
+  }
+}
+function saveStorage(key, value) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) {
+    storageAvailable = false;
+  }
+}
+
+let picked = loadStorage('sv2pick_picked', []);
+if (!Array.isArray(picked)) picked = [];
+let currentClass = loadStorage('sv2pick_class', 'ネメシス');
+if (!currentClass) currentClass = 'ネメシス';
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function rarityClass(r) {
+  if (r === 'レジェンド') return 'rarity-L';
+  if (r === 'ゴールド') return 'rarity-G';
+  if (r === 'シルバー') return 'rarity-S';
+  return 'rarity-B';
+}
+
+function calcScore(card, mode) {
+  if (!card) return 0;
+  if (mode === 'raw') return card.count;
+  const max = CLASS_MAX[card.cls] || 1;
+  return max > 0 ? Math.round((card.count / max) * 100) : 0;
+}
+
+function getClassCards(cls) {
+  return CARDS
+    .filter(c => cls === 'すべて' || c.cls === cls || c.cls === 'ニュートラル')
+    .sort((a, b) => b.count - a.count);
+}
+
+function findCard(inputVal) {
+  const v = (inputVal || '').trim();
+  if (!v) return null;
+  if (CARD_MAP.has(v)) return CARD_MAP.get(v);
+  return CARDS.find(c => c.name.includes(v)) || null;
+}
+
+function renderSuggest(side, showAllOnFocus) {
+  const input = document.getElementById(side + 'Input');
+  const box = document.getElementById(side + 'Suggest');
+  const q = (input.value || '').trim();
+  const base = getClassCards(currentClass);
+  const matches = (q ? base.filter(c => c.name.includes(q)) : base).slice(0, 12);
+
+  if (!q && !showAllOnFocus) {
+    box.classList.add('hidden');
+    return;
+  }
+  if (!matches.length) {
+    box.innerHTML = '<div style="padding:9px 11px;font-size:12px;color:var(--muted);">該当カードなし</div>';
+    box.classList.remove('hidden');
+    return;
+  }
+  box.innerHTML = matches.map(c =>
+    `<button type="button" class="suggest-item" data-side="${side}" data-name="${escapeHtml(c.name)}">` +
+      `<span>${escapeHtml(c.name)}</span>` +
+      `<span class="suggest-meta">${escapeHtml(c.cls)} / ${c.count}枚</span>` +
+    `</button>`
+  ).join('');
+  box.classList.remove('hidden');
+}
+
+function renderSide(side, card) {
+  const info = document.getElementById(side + 'Info');
+  const rar = document.getElementById(side + 'Rarity');
+  if (!card) {
+    info.textContent = '未選択';
+    rar.textContent = '';
+    rar.className = '';
+    return;
+  }
+  rar.className = rarityClass(card.rarity);
+  rar.textContent = card.rarity;
+  const rel = calcScore(card, 'relative');
+  info.innerHTML = `<span>${escapeHtml(card.cls)} / 実績 <b>${card.count}枚</b></span><span class="score-pill">相対 ${rel}点</span>`;
+}
+
+function evaluate() {
+  const mode = document.getElementById('modeSelect').value;
+  const left = findCard(document.getElementById('leftInput').value);
+  const right = findCard(document.getElementById('rightInput').value);
+
+  renderSide('left', left);
+  renderSide('right', right);
+
+  const lBtn = document.getElementById('pickLeftBtn');
+  const rBtn = document.getElementById('pickRightBtn');
+  const main = document.getElementById('resultMain');
+  const sub = document.getElementById('resultSub');
+
+  lBtn.disabled = !left;
+  rBtn.disabled = !right;
+
+  if (!left && !right) {
+    main.textContent = '左右のカードを入力してください';
+    sub.textContent = 'クラス選択中はニュートラルも候補に出ます';
+    return;
+  }
+  if (left && !right) {
+    main.textContent = `左：${left.name} を評価中`;
+    sub.textContent = `採用実績 ${left.count}枚 / 相対 ${calcScore(left, 'relative')}点`;
+    return;
+  }
+  if (!left && right) {
+    main.textContent = `右：${right.name} を評価中`;
+    sub.textContent = `採用実績 ${right.count}枚 / 相対 ${calcScore(right, 'relative')}点`;
+    return;
+  }
+
+  const ls = calcScore(left, mode);
+  const rs = calcScore(right, mode);
+  const unit = mode === 'raw' ? '枚' : '点';
+
+  if (ls > rs) {
+    main.textContent = `おすすめ：左（${left.name}）`;
+    sub.textContent = `${ls}${unit} vs ${rs}${unit}（差 +${ls - rs}${unit}）`;
+  } else if (rs > ls) {
+    main.textContent = `おすすめ：右（${right.name}）`;
+    sub.textContent = `${ls}${unit} vs ${rs}${unit}（差 +${rs - ls}${unit}）`;
+  } else {
+    main.textContent = '同点（マナカーブ・好みで選択）';
+    sub.textContent = `どちらも ${ls}${unit}`;
+  }
+}
+
+function pickCard(side) {
+  const card = findCard(document.getElementById(side + 'Input').value);
+  if (!card) return;
+  picked.push({ name: card.name, cls: card.cls, rarity: card.rarity, count: card.count, rel: calcScore(card, 'relative') });
+  saveStorage('sv2pick_picked', picked);
+  clearInputs();
+  renderDeck();
+  updateStorageNotice();
+}
+
+function clearInputs() {
+  document.getElementById('leftInput').value = '';
+  document.getElementById('rightInput').value = '';
+  document.getElementById('leftSuggest').classList.add('hidden');
+  document.getElementById('rightSuggest').classList.add('hidden');
+  evaluate();
+}
+
+function swapInputs() {
+  const l = document.getElementById('leftInput');
+  const r = document.getElementById('rightInput');
+  const t = l.value;
+  l.value = r.value;
+  r.value = t;
+  evaluate();
+}
+
+function renderDeck() {
+  const n = picked.length;
+  document.getElementById('deckCountBadge').textContent = `${n} / 30枚`;
+  document.getElementById('deckSummary').textContent = `${n}枚`;
+  document.getElementById('progressFill').style.width = `${Math.min(100, (n / 30) * 100)}%`;
+  const avg = n ? Math.round(picked.reduce((a, b) => a + b.rel, 0) / n) : '-';
+  document.getElementById('avgScoreText').textContent = `平均相対スコア: ${avg}`;
+
+  const el = document.getElementById('deckList');
+  if (!n) {
+    el.innerHTML = '<div style="color:var(--muted);font-size:13px;">まだピックされたカードはありません。</div>';
+    return;
+  }
+  el.innerHTML = picked.map((c, idx) =>
+    `<div class="list-item">` +
+      `<div><b>${idx + 1}. ${escapeHtml(c.name)}</b><br><span style="font-size:12px;color:var(--muted);">${escapeHtml(c.cls)} / <span class="${rarityClass(c.rarity)}">${escapeHtml(c.rarity)}</span> / 実績${c.count}枚</span></div>` +
+      `<button type="button" class="btn-sub btn-danger remove-pick-btn" data-idx="${idx}" style="width:auto;padding:6px 10px;font-size:12px;">削除</button>` +
+    `</div>`
+  ).join('');
+}
+
+function renderDb() {
+  const q = (document.getElementById('dbSearch').value || '').trim();
+  const list = getClassCards(currentClass).filter(c => !q || c.name.includes(q));
+  document.getElementById('dbCount').textContent = `${list.length}件`;
+  document.getElementById('dbList').innerHTML = list.map(c =>
+    `<div class="list-item">` +
+      `<div><b>${escapeHtml(c.name)}</b><br><span style="font-size:12px;color:var(--muted);">${escapeHtml(c.cls)} / <span class="${rarityClass(c.rarity)}">${escapeHtml(c.rarity)}</span></span></div>` +
+      `<div style="text-align:right;"><b style="color:var(--accent);">${c.count}枚</b><br><span style="font-size:11px;color:var(--blue);">相対 ${calcScore(c, 'relative')}点</span></div>` +
+    `</div>`
+  ).join('');
+}
+
+function switchTab(name) {
+  ['pick', 'deck', 'db'].forEach(t => {
+    document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+  });
+  document.querySelectorAll('nav.tabs button').forEach(b => {
+    b.classList.toggle('active', b.getAttribute('data-tab') === name);
+  });
+}
+
+function updateStorageNotice() {
+  const el = document.getElementById('storageNotice');
+  el.textContent = storageAvailable
+    ? '保存状態: localStorage 有効（履歴は自動保存されます）'
+    : '保存状態: 制限モード（この画面を閉じると履歴はリセットされます）';
+}
+
+document.getElementById('classSelect').value = currentClass;
+document.getElementById('classSelect').addEventListener('change', e => {
+  currentClass = e.target.value;
+  saveStorage('sv2pick_class', currentClass);
+  renderSuggest('left', false);
+  renderSuggest('right', false);
+  evaluate();
+  renderDb();
+});
+
+document.getElementById('modeSelect').addEventListener('change', evaluate);
+
+['left', 'right'].forEach(side => {
+  const input = document.getElementById(side + 'Input');
+  input.addEventListener('focus', () => renderSuggest(side, true));
+  input.addEventListener('input', () => {
+    renderSuggest(side, true);
+    evaluate();
+  });
+});
+
+document.addEventListener('click', e => {
+  const sug = e.target.closest('.suggest-item');
+  if (sug) {
+    const side = sug.getAttribute('data-side');
+    const name = sug.getAttribute('data-name');
+    document.getElementById(side + 'Input').value = name;
+    document.getElementById(side + 'Suggest').classList.add('hidden');
+    evaluate();
+    return;
+  }
+
+  const tabBtn = e.target.closest('nav.tabs button');
+  if (tabBtn) {
+    switchTab(tabBtn.getAttribute('data-tab'));
+    return;
+  }
+
+  const remBtn = e.target.closest('.remove-pick-btn');
+  if (remBtn) {
+    const idx = Number(remBtn.getAttribute('data-idx'));
+    if (!Number.isNaN(idx)) {
+      picked.splice(idx, 1);
+      saveStorage('sv2pick_picked', picked);
+      renderDeck();
+    }
+    return;
+  }
+
+  if (!e.target.closest('.picker-box')) {
+    document.getElementById('leftSuggest').classList.add('hidden');
+    document.getElementById('rightSuggest').classList.add('hidden');
+  }
+});
+
+document.getElementById('clearBtn').addEventListener('click', clearInputs);
+document.getElementById('swapBtn').addEventListener('click', swapInputs);
+document.getElementById('pickLeftBtn').addEventListener('click', () => pickCard('left'));
+document.getElementById('pickRightBtn').addEventListener('click', () => pickCard('right'));
+document.getElementById('dbSearch').addEventListener('input', renderDb);
+
+document.getElementById('copyBtn').addEventListener('click', () => {
+  const text = picked.map((c, i) => `${i + 1}. ${c.name} (${c.cls} / ${c.count}枚)`).join('\n');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => alert('コピーしました！')).catch(() => alert('コピーに失敗しました'));
+  } else {
+    alert('この表示環境ではクリップボードコピーが使えません');
+  }
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  picked = [];
+  saveStorage('sv2pick_picked', []);
+  renderDeck();
+});
+
+updateStorageNotice();
+evaluate();
+renderDeck();
+renderDb();
+</script>
+</body>
+</html>
